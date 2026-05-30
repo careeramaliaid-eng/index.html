@@ -1,0 +1,2057 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<title>Amalia's Life OS</title>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;1,300;1,400&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet">
+
+<!-- Firebase -->
+<script type="module">
+  import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js';
+  import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged }
+    from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js';
+  import { getFirestore, doc, setDoc, getDoc, onSnapshot }
+    from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
+
+  // ── REPLACE with your own Firebase config ──────────────────────────────────
+  // 1. Go to https://console.firebase.google.com → New Project
+  // 2. Add a Web App → copy the config below
+  // 3. Enable Authentication → Google sign-in
+  // 4. Enable Firestore → start in test mode
+  // ───────────────────────────────────────────────────────────────────────────
+  const FIREBASE_CONFIG = {
+    apiKey: "YOUR_API_KEY",
+    authDomain: "YOUR_PROJECT.firebaseapp.com",
+    projectId: "YOUR_PROJECT_ID",
+    storageBucket: "YOUR_PROJECT.appspot.com",
+    messagingSenderId: "YOUR_SENDER_ID",
+    appId: "YOUR_APP_ID"
+  };
+
+  const DEMO_MODE = (FIREBASE_CONFIG.apiKey === "YOUR_API_KEY");
+
+  let app, auth, db, currentUser = null;
+
+  if (!DEMO_MODE) {
+    app  = initializeApp(FIREBASE_CONFIG);
+    auth = getAuth(app);
+    db   = getFirestore(app);
+
+    onAuthStateChanged(auth, user => {
+      currentUser = user;
+      window._updateAuthUI(user);
+      if (user) window._loadCloudData(user.uid);
+    });
+  } else {
+    window._updateAuthUI(null);
+  }
+
+  window._signIn = async () => {
+    if (DEMO_MODE) { alert('⚙️ Demo mode — add your Firebase config in the HTML to enable real sync.'); return; }
+    const provider = new GoogleAuthProvider();
+    await signInWithPopup(auth, provider);
+  };
+
+  window._signOut = async () => {
+    if (DEMO_MODE) return;
+    await signOut(auth);
+    currentUser = null;
+    window._updateAuthUI(null);
+  };
+
+  window._saveCloud = async (data) => {
+    if (!currentUser || DEMO_MODE) return;
+    await setDoc(doc(db, 'users', currentUser.uid), data, { merge: true });
+  };
+
+  window._loadCloudData = async (uid) => {
+    const snap = await getDoc(doc(db, 'users', uid));
+    if (snap.exists()) window._applyData(snap.data());
+    onSnapshot(doc(db, 'users', uid), s => { if (s.exists()) window._applyData(s.data()); });
+  };
+</script>
+
+<style>
+/* ═══════════════════════ TOKENS ═══════════════════════ */
+:root {
+  --bg:        #F4F7F2;
+  --surface:   #FFFFFF;
+  --parchment: #EBF0E8;
+  --moss:      #5C7A5A;
+  --mossdark:  #3D5C3B;
+  --mosslight: #8BAF88;
+  --sage:      #A8BEA6;
+  --sagepale:  #D8E8D6;
+  --earth:     #8C7055;
+  --earthpale: #C4AA8E;
+  --cream:     #F9FAF7;
+  --sky:       #B8CDD4;
+  --skypale:   #DFF0F4;
+  --gold:      #B89A60;
+  --goldpale:  #F0E6CE;
+  --text:      #2C3A2A;
+  --textmid:   #526050;
+  --textlight: #7A9078;
+  --white:     #FFFFFF;
+  --shadow:    0 2px 16px rgba(44,58,42,0.08);
+  --shadowmd:  0 6px 32px rgba(44,58,42,0.12);
+}
+
+/* ═══════════════════════ RESET ═══════════════════════ */
+*, *::before, *::after { box-sizing:border-box; margin:0; padding:0; }
+body {
+  background: var(--bg);
+  font-family: 'DM Sans', sans-serif;
+  color: var(--text);
+  min-height: 100vh;
+  overflow-x: hidden;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* ═══════════════════════ TOP NAV ═══════════════════════ */
+.nav {
+  position: sticky; top:0; z-index:200;
+  background: rgba(244,247,242,0.96);
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid rgba(92,122,90,0.15);
+  padding: 0 16px;
+  display: flex; justify-content: space-between; align-items: center;
+  height: 54px;
+}
+.nav-brand {
+  font-family: 'Cormorant Garamond', serif;
+  font-size: 17px; font-weight: 500;
+  color: var(--mossdark); letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+.nav-right { display:flex; align-items:center; gap:8px; }
+.auth-btn {
+  background: none; border: 1.5px solid var(--sage);
+  border-radius: 20px; padding: 5px 12px;
+  font-family: 'DM Sans', sans-serif; font-size: 11px;
+  color: var(--textmid); cursor: pointer; transition: all 0.2s;
+  display:flex; align-items:center; gap:5px;
+}
+.auth-btn:hover { background: var(--sagepale); }
+.auth-btn.signed-in { border-color: var(--moss); color: var(--moss); }
+.sync-dot {
+  width:7px; height:7px; border-radius:50%;
+  background: var(--sage); display:inline-block;
+}
+.sync-dot.live { background: #4CAF82; animation: pulse 2s infinite; }
+@keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.5} }
+
+/* ═══════════════════════ PAGES ═══════════════════════ */
+.page { display:none; padding: 16px 14px 90px; max-width: 520px; margin: 0 auto; }
+.page.active { display:block; }
+@keyframes fadeUp {
+  from { opacity:0; transform:translateY(14px); }
+  to   { opacity:1; transform:translateY(0); }
+}
+.page.active > * { animation: fadeUp 0.32s ease both; }
+.page.active > *:nth-child(2) { animation-delay:.05s }
+.page.active > *:nth-child(3) { animation-delay:.10s }
+.page.active > *:nth-child(4) { animation-delay:.15s }
+.page.active > *:nth-child(5) { animation-delay:.20s }
+.page.active > *:nth-child(6) { animation-delay:.25s }
+
+/* ═══════════════════════ CARDS ═══════════════════════ */
+.card {
+  background: var(--surface); border-radius: 18px;
+  padding: 18px 16px; margin-bottom: 12px;
+  box-shadow: var(--shadow);
+  border: 1px solid rgba(92,122,90,0.1);
+  position:relative; overflow:hidden;
+}
+.card::before {
+  content:''; position:absolute; top:0; left:0; right:0; height:2.5px;
+  background: linear-gradient(90deg, var(--moss), var(--gold), var(--sage));
+}
+.card-title {
+  font-family: 'Cormorant Garamond', serif;
+  font-size: 10.5px; font-weight: 500;
+  letter-spacing: 0.13em; text-transform: uppercase;
+  color: var(--moss); margin-bottom: 12px;
+}
+.page-title {
+  font-family: 'Cormorant Garamond', serif;
+  font-size: 28px; font-weight: 400;
+  color: var(--mossdark); margin-bottom: 2px;
+}
+.page-sub { font-size: 12px; color: var(--textlight); margin-bottom: 16px; }
+
+/* ═══════════════════════ HERO ═══════════════════════ */
+.hero {
+  background: linear-gradient(145deg, #2C3A2A 0%, #3D5C3B 55%, #526050 100%);
+  border-radius: 22px; padding: 28px 22px; margin-bottom: 12px;
+  position:relative; overflow:hidden; box-shadow: var(--shadowmd);
+}
+.hero::before {
+  content:'';
+  position:absolute; inset:0;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Ccircle cx='160' cy='40' r='60' fill='rgba(184,154,96,0.06)'/%3E%3Ccircle cx='20' cy='170' r='80' fill='rgba(139,175,136,0.06)'/%3E%3C/svg%3E") center/cover;
+}
+.hero-eyebrow {
+  font-size: 10px; font-weight:500; letter-spacing:0.15em;
+  text-transform:uppercase; color: rgba(184,154,96,0.85);
+  margin-bottom:8px; position:relative;
+}
+.hero-ayah {
+  font-family:'Cormorant Garamond',serif;
+  font-size:20px; font-weight:300; font-style:italic;
+  color:#fff; line-height:1.55; margin-bottom:6px; position:relative;
+}
+.hero-ref { font-size:11px; color:rgba(255,255,255,0.55); margin-bottom:16px; position:relative; }
+.hero-divider { height:1px; background:rgba(184,154,96,0.25); margin:16px 0; position:relative; }
+.hero-belief {
+  font-size:12px; color:rgba(255,255,255,0.72); line-height:1.7;
+  font-style:italic; position:relative;
+}
+.hero-purpose {
+  font-size:12px; color:rgba(184,154,96,0.9); line-height:1.7;
+  margin-top:10px; position:relative;
+}
+
+/* ═══════════════════════ STAR LIST ═══════════════════════ */
+.star-list { list-style:none; }
+.star-list li {
+  display:flex; align-items:flex-start; gap:10px;
+  padding:10px 0; border-bottom:1px solid var(--parchment);
+  font-size:13px; line-height:1.5; color:var(--text);
+}
+.star-list li:last-child { border-bottom:none; }
+.star-num {
+  min-width:22px; height:22px;
+  background: var(--sagepale); color:var(--mossdark);
+  border-radius:50%;
+  display:flex; align-items:center; justify-content:center;
+  font-size:10px; font-weight:600; margin-top:1px; flex-shrink:0;
+}
+
+/* editable inline */
+.editable {
+  outline:none; border-radius:6px; padding:2px 4px;
+  transition: background 0.2s;
+  min-width: 20px; display:inline-block;
+}
+.editable:hover { background: var(--parchment); }
+.editable:focus { background: var(--sagepale); box-shadow: 0 0 0 2px var(--sage); }
+
+/* ═══════════════════════ LIFE TILES ═══════════════════════ */
+.life-grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+.life-tile {
+  background: var(--parchment); border-radius:14px; padding:14px;
+}
+.life-icon { font-size:20px; margin-bottom:6px; }
+.life-tile-name {
+  font-size:10px; font-weight:500; letter-spacing:0.08em;
+  text-transform:uppercase; color:var(--textlight); margin-bottom:4px;
+}
+.life-tile-status { font-size:12px; color:var(--text); line-height:1.4; }
+.life-bar { height:3px; background:rgba(0,0,0,0.07); border-radius:10px; margin-top:8px; overflow:hidden; }
+.life-bar-fill { height:100%; border-radius:10px; }
+.lb-spirit { background: linear-gradient(90deg,var(--gold),var(--goldpale)); }
+.lb-body   { background: linear-gradient(90deg,var(--moss),var(--sagepale)); }
+.lb-heart  { background: linear-gradient(90deg,var(--earth),var(--earthpale)); }
+.lb-mind   { background: linear-gradient(90deg,var(--sky),var(--skypale)); }
+
+/* ═══════════════════════ PROGRESS ═══════════════════════ */
+.progress-wrap { margin-top:10px; }
+.progress-row { display:flex; justify-content:space-between; margin-bottom:5px; }
+.progress-label { font-size:11px; color:var(--textlight); }
+.progress-pct   { font-size:11px; font-weight:500; color:var(--moss); }
+.progress-bar   { height:5px; background:var(--parchment); border-radius:10px; overflow:hidden; }
+.progress-fill  { height:100%; border-radius:10px; background:linear-gradient(90deg,var(--moss),var(--mosslight)); transition:width 1s ease; }
+.status-tag {
+  display:inline-flex; align-items:center; gap:5px;
+  font-size:11px; padding:3px 9px; border-radius:20px; margin-top:8px;
+}
+.status-tag.green  { background:#E8F5E9; color:#3A9057; }
+.status-tag.amber  { background:#FFF8E1; color:#B48A00; }
+.status-tag.rest   { background:var(--sagepale); color:var(--moss); }
+.status-dot { width:6px; height:6px; border-radius:50%; background:currentColor; }
+
+/* ═══════════════════════ FOCUS ITEMS ═══════════════════════ */
+.focus-item {
+  background: var(--parchment); border-radius:14px; padding:16px; margin-bottom:10px;
+}
+.focus-label {
+  font-size:11px; font-weight:500; letter-spacing:0.08em;
+  text-transform:uppercase; color:var(--textlight); margin-bottom:4px;
+}
+.focus-name {
+  font-family:'Cormorant Garamond',serif;
+  font-size:17px; font-weight:500; color:var(--text); margin-bottom:6px;
+}
+.focus-sub { font-size:12px; color:var(--textlight); line-height:1.5; }
+
+/* ═══════════════════════ HABIT TRACKER ═══════════════════════ */
+.habit-section-title {
+  font-size:11px; font-weight:600; letter-spacing:0.1em;
+  text-transform:uppercase; color:var(--moss);
+  margin: 14px 0 8px; display:flex; align-items:center; gap:6px;
+}
+.habit-block {
+  background:var(--surface); border-radius:16px;
+  padding:14px; margin-bottom:12px;
+  box-shadow:var(--shadow);
+  border:1px solid rgba(92,122,90,0.1);
+}
+.habit-item { margin-bottom:14px; }
+.habit-item:last-child { margin-bottom:0; }
+.habit-header {
+  display:flex; justify-content:space-between; align-items:flex-start;
+  margin-bottom:8px;
+}
+.habit-name-row { flex:1; }
+.habit-name { font-size:13px; font-weight:500; color:var(--text); margin-bottom:2px; }
+.habit-target { font-size:11px; color:var(--textlight); }
+.habit-streak {
+  font-size:10px; background:var(--parchment); color:var(--moss);
+  padding:2px 7px; border-radius:10px; font-weight:500; white-space:nowrap;
+}
+
+/* Day checkboxes */
+.day-grid {
+  display:grid; grid-template-columns:repeat(7,1fr); gap:4px;
+}
+.day-cell {
+  display:flex; flex-direction:column; align-items:center; gap:3px;
+}
+.day-label {
+  font-size:8.5px; letter-spacing:0.05em; text-transform:uppercase;
+  color:var(--textlight); font-weight:500;
+}
+.day-check {
+  width:30px; height:30px; border-radius:50%;
+  border:2px solid var(--sage);
+  background:transparent;
+  cursor:pointer; transition:all 0.18s;
+  display:flex; align-items:center; justify-content:center;
+  font-size:13px; color:transparent; user-select:none;
+  -webkit-tap-highlight-color: transparent;
+}
+.day-check:hover { background:var(--sagepale); border-color:var(--moss); }
+.day-check.checked {
+  background:var(--moss); border-color:var(--moss);
+  color:white; font-size:13px;
+}
+.day-check.today { border-color:var(--gold); }
+.day-check.checked.today { background:var(--gold); border-color:var(--gold); }
+
+/* add habit */
+.add-habit-btn {
+  background:none; border:1.5px dashed var(--sage);
+  border-radius:10px; padding:8px 14px;
+  font-size:12px; color:var(--textlight); cursor:pointer;
+  width:100%; margin-top:6px; transition:all 0.2s;
+}
+.add-habit-btn:hover { background:var(--parchment); color:var(--moss); }
+
+/* ═══════════════════════ WEEK NAVIGATOR ═══════════════════════ */
+.week-nav {
+  display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;
+}
+.week-nav-btn {
+  width:34px; height:34px; border-radius:50%;
+  border:1.5px solid var(--sage); background:none;
+  cursor:pointer; font-size:15px; color:var(--moss);
+  display:flex; align-items:center; justify-content:center;
+  transition: all 0.2s;
+}
+.week-nav-btn:hover { background:var(--sagepale); }
+.week-label { font-family:'Cormorant Garamond',serif; font-size:16px; color:var(--text); }
+
+/* ═══════════════════════ BURNOUT ═══════════════════════ */
+.burnout-card {
+  background:linear-gradient(135deg,#F5FBF0 0%,#EDF5E8 100%);
+  border:1.5px solid var(--sage); border-radius:16px;
+  padding:16px; margin-bottom:12px;
+}
+.burnout-card.warning {
+  background:linear-gradient(135deg,#FFF9F0 0%,#FEF5E8 100%);
+  border-color:#D4A058;
+}
+.burnout-icon { font-size:20px; margin-bottom:8px; }
+.burnout-title {
+  font-family:'Cormorant Garamond',serif;
+  font-size:16px; font-weight:500; color:var(--mossdark); margin-bottom:6px;
+}
+.burnout-card.warning .burnout-title { color:#8A5C1A; }
+.burnout-msg { font-size:12px; color:var(--textmid); line-height:1.65; }
+
+/* ═══════════════════════ TOGGLE ═══════════════════════ */
+.toggle-row {
+  display:flex; justify-content:space-between; align-items:center;
+  padding:10px 0; border-bottom:1px solid var(--parchment);
+}
+.toggle-row:last-child { border-bottom:none; }
+.toggle-info { flex:1; margin-right:12px; }
+.toggle-name  { font-size:13px; }
+.toggle-sub   { font-size:11px; color:var(--textlight); margin-top:2px; }
+.toggle {
+  width:40px; height:23px; background:var(--parchment);
+  border-radius:12px; position:relative; cursor:pointer;
+  border:none; outline:none; flex-shrink:0; transition:background 0.3s;
+}
+.toggle.on { background:var(--moss); }
+.toggle::after {
+  content:''; position:absolute; top:3px; left:3px;
+  width:17px; height:17px; background:white;
+  border-radius:50%; transition:left 0.3s;
+  box-shadow:0 1px 4px rgba(0,0,0,0.2);
+}
+.toggle.on::after { left:20px; }
+
+/* ═══════════════════════ REVIEW ═══════════════════════ */
+.review-q { margin-bottom:16px; }
+.review-q-label {
+  font-size:10.5px; font-weight:500; letter-spacing:0.09em;
+  text-transform:uppercase; color:var(--moss); margin-bottom:5px;
+}
+.review-q-text {
+  font-family:'Cormorant Garamond',serif;
+  font-size:17px; font-weight:400; color:var(--text);
+  line-height:1.5; margin-bottom:8px;
+}
+.review-input {
+  width:100%; background:var(--parchment); border:none;
+  border-radius:12px; padding:12px 14px;
+  font-family:'DM Sans',sans-serif; font-size:13px;
+  color:var(--text); line-height:1.6; resize:none;
+  min-height:70px; outline:none; transition:box-shadow 0.2s;
+}
+.review-input:focus { box-shadow:0 0 0 2px var(--sage); }
+.review-input::placeholder { color:var(--textlight); opacity:0.75; }
+
+/* energy */
+.energy-row { display:flex; gap:7px; margin-top:8px; }
+.energy-btn {
+  flex:1; padding:8px 4px; border-radius:12px;
+  border:1.5px solid var(--parchment); background:var(--parchment);
+  cursor:pointer; text-align:center; transition:all 0.2s;
+}
+.energy-btn.selected { border-color:var(--moss); background:var(--sagepale); }
+.energy-emoji { font-size:18px; }
+.energy-label { font-size:9px; color:var(--textlight); margin-top:3px; }
+
+/* auto summary */
+.auto-summary {
+  background:linear-gradient(135deg,var(--sagepale),var(--parchment));
+  border-radius:14px; padding:16px; margin-bottom:14px;
+  border:1px solid rgba(92,122,90,0.15);
+}
+.auto-summary-title {
+  font-family:'Cormorant Garamond',serif;
+  font-size:15px; font-weight:500; color:var(--mossdark); margin-bottom:10px;
+  display:flex; align-items:center; gap:6px;
+}
+.auto-summary-body { font-size:12px; color:var(--textmid); line-height:1.75; }
+.summary-stat {
+  display:inline-flex; align-items:center; gap:4px;
+  background:white; border-radius:8px; padding:4px 8px;
+  font-size:11px; font-weight:500; color:var(--moss);
+  margin:3px 3px 0 0;
+}
+
+/* ═══════════════════════ MEMORIES ═══════════════════════ */
+.memory-add {
+  background:var(--parchment); border-radius:16px; padding:20px;
+  text-align:center; border:1.5px dashed var(--sage);
+  cursor:pointer; margin-bottom:12px; transition:all 0.2s;
+}
+.memory-add:hover { background:var(--sagepale); }
+.memory-add-icon { font-size:24px; margin-bottom:6px; }
+.memory-add-text { font-size:12px; color:var(--textlight); }
+.memory-entry {
+  background:var(--surface); border-radius:16px; overflow:hidden;
+  margin-bottom:12px; box-shadow:var(--shadow);
+  border:1px solid rgba(92,122,90,0.1);
+}
+.memory-img {
+  width:100%; height:160px;
+  background:linear-gradient(135deg,var(--sagepale),var(--parchment));
+  display:flex; align-items:center; justify-content:center;
+  font-size:48px; position:relative; overflow:hidden;
+}
+.memory-img-label {
+  position:absolute; bottom:10px; right:12px;
+  font-size:10px; background:rgba(44,58,42,0.45); color:white;
+  padding:2px 8px; border-radius:20px; letter-spacing:0.05em;
+}
+.memory-body { padding:16px; }
+.memory-date { font-size:10px; color:var(--textlight); letter-spacing:0.08em; text-transform:uppercase; margin-bottom:6px; }
+.memory-title { font-family:'Cormorant Garamond',serif; font-size:18px; font-weight:500; color:var(--text); margin-bottom:6px; }
+.memory-story { font-size:12px; color:var(--textlight); line-height:1.7; margin-bottom:8px; }
+.memory-why { font-size:12px; color:var(--moss); font-style:italic; display:flex; gap:5px; }
+
+/* ═══════════════════════ MONTH PLAN ═══════════════════════ */
+.plan-mode-label {
+  font-size:10px; font-weight:600; letter-spacing:0.1em;
+  text-transform:uppercase; padding:2px 8px; border-radius:10px;
+  display:inline-block; margin-bottom:8px;
+}
+.mode-focus    { background:#E8F4E8; color:var(--mossdark); }
+.mode-maintain { background:var(--goldpale); color:#7A6030; }
+.plan-name { font-family:'Cormorant Garamond',serif; font-size:16px; font-weight:500; margin-bottom:4px; }
+.plan-actions { font-size:11px; color:var(--textlight); line-height:1.7; }
+.month-plan-card { background:var(--parchment); border-radius:14px; padding:16px; margin-bottom:10px; }
+
+/* ═══════════════════════ BTNS ═══════════════════════ */
+.btn {
+  display:inline-flex; align-items:center; justify-content:center; gap:6px;
+  padding:12px 20px; border-radius:100px; border:none;
+  font-family:'DM Sans',sans-serif; font-size:13px; font-weight:500;
+  cursor:pointer; transition:all 0.2s;
+}
+.btn-primary { background:var(--moss); color:white; width:100%; margin-top:10px; }
+.btn-primary:active { background:var(--mossdark); transform:scale(0.98); }
+.btn-secondary { background:var(--parchment); color:var(--text); }
+.btn-outline {
+  background:none; border:1.5px solid var(--sage); color:var(--textmid);
+  padding:9px 16px; border-radius:100px; font-size:12px; cursor:pointer;
+  transition:all 0.2s;
+}
+.btn-outline:hover { background:var(--sagepale); }
+
+/* ═══════════════════════ AUDIT ═══════════════════════ */
+.audit-section { margin-bottom:20px; }
+.audit-section-title {
+  font-family:'Cormorant Garamond',serif;
+  font-size:20px; font-weight:400; color:var(--mossdark);
+  margin-bottom:10px; padding-bottom:6px;
+  border-bottom:1px solid var(--parchment);
+}
+.audit-kv {
+  display:flex; justify-content:space-between; align-items:center;
+  padding:8px 0; border-bottom:1px solid var(--parchment); font-size:13px;
+}
+.audit-kv:last-child { border-bottom:none; }
+.audit-k { color:var(--textlight); }
+.audit-v { font-weight:500; color:var(--text); text-align:right; flex:1; margin-left:12px; }
+.audit-narrative {
+  background:var(--parchment); border-radius:14px; padding:16px;
+  font-size:13px; color:var(--textmid); line-height:1.8; margin-top:10px;
+}
+.before-after { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:8px; }
+.ba-side { background:var(--parchment); border-radius:12px; padding:14px; }
+.ba-label { font-size:10px; font-weight:600; letter-spacing:0.1em; text-transform:uppercase; color:var(--textlight); margin-bottom:8px; }
+.ba-item { font-size:12px; color:var(--text); line-height:1.7; }
+
+/* ═══════════════════════ CHAPTER RESET ═══════════════════════ */
+.chapter-form input, .chapter-form select {
+  width:100%; background:var(--parchment); border:none;
+  border-radius:10px; padding:11px 14px;
+  font-family:'DM Sans',sans-serif; font-size:13px; color:var(--text);
+  margin-bottom:10px; outline:none; transition:box-shadow 0.2s;
+}
+.chapter-form input:focus, .chapter-form select:focus {
+  box-shadow:0 0 0 2px var(--sage);
+}
+.chapter-form label { font-size:12px; color:var(--textlight); margin-bottom:4px; display:block; }
+
+/* ═══════════════════════ REMINDER / ICS ═══════════════════════ */
+.reminder-strip {
+  display:flex; gap:10px; align-items:flex-start;
+  padding:12px 0; border-bottom:1px solid var(--parchment);
+}
+.reminder-strip:last-child { border-bottom:none; }
+.ri-icon { font-size:20px; flex-shrink:0; margin-top:1px; }
+.ri-title { font-size:13px; font-weight:500; margin-bottom:2px; }
+.ri-text  { font-size:12px; color:var(--textlight); line-height:1.5; }
+.ri-time  { font-size:11px; color:var(--moss); font-weight:500; margin-top:4px; }
+
+/* ═══════════════════════ MODAL ═══════════════════════ */
+.modal-overlay {
+  display:none; position:fixed; inset:0; z-index:500;
+  background:rgba(44,58,42,0.5); backdrop-filter:blur(4px);
+  align-items:center; justify-content:center; padding:20px;
+}
+.modal-overlay.open { display:flex; }
+.modal-box {
+  background:var(--surface); border-radius:20px; padding:24px;
+  max-width:400px; width:100%; max-height:85vh; overflow-y:auto;
+  box-shadow:0 20px 60px rgba(44,58,42,0.3);
+}
+.modal-title {
+  font-family:'Cormorant Garamond',serif;
+  font-size:22px; font-weight:400; margin-bottom:6px; color:var(--mossdark);
+}
+.modal-sub { font-size:12px; color:var(--textlight); margin-bottom:18px; }
+.modal-close {
+  position:absolute; top:16px; right:16px;
+  background:none; border:none; font-size:20px;
+  cursor:pointer; color:var(--textlight); padding:4px;
+}
+
+/* ═══════════════════════ BOTTOM BAR ═══════════════════════ */
+.bottom-bar {
+  position:fixed; bottom:0; left:0; right:0; z-index:100;
+  background:rgba(244,247,242,0.97); backdrop-filter:blur(12px);
+  border-top:1px solid rgba(92,122,90,0.12);
+  display:flex; justify-content:center; gap:0;
+  padding:6px 0 env(safe-area-inset-bottom);
+}
+.bottom-btn {
+  flex:1; max-width:74px; display:flex; flex-direction:column;
+  align-items:center; gap:3px; background:none; border:none;
+  cursor:pointer; padding:6px 4px; border-radius:10px; transition:all 0.2s;
+}
+.bottom-btn.active .bb-icon { color:var(--moss); }
+.bottom-btn.active .bb-label { color:var(--moss); font-weight:600; }
+.bb-icon  { font-size:20px; color:var(--textlight); }
+.bb-label { font-size:9px; color:var(--textlight); letter-spacing:0.04em; }
+
+/* ═══════════════════════ UTILS ═══════════════════════ */
+.divider { height:1px; background:var(--parchment); margin:14px 0; }
+.small-note { font-size:11px; color:var(--textlight); line-height:1.6; margin-top:8px; font-style:italic; }
+.mt8 { margin-top:8px; }
+.text-center { text-align:center; }
+.italic { font-style:italic; }
+.tag {
+  display:inline-block; font-size:10px; padding:2px 8px;
+  border-radius:20px; font-weight:500; letter-spacing:0.04em; margin-right:4px;
+}
+.tag-green  { background:#E8F4E8; color:var(--mossdark); }
+.tag-gold   { background:var(--goldpale); color:#7A6030; }
+.tag-earth  { background:#EDE6DC; color:var(--earth); }
+.spacer { height:20px; }
+.hidden { display:none !important; }
+
+/* PRINT */
+@media print {
+  .nav, .bottom-bar, .btn, .auth-btn { display:none !important; }
+  .page { display:block !important; padding:0 !important; page-break-after:always; }
+  body { background:white; }
+}
+@media (min-width:600px) {
+  .page { padding:24px 24px 90px; }
+  .day-check { width:34px; height:34px; }
+}
+</style>
+</head>
+<body>
+
+<!-- ════════════════════ TOP NAV ════════════════════ -->
+<nav class="nav">
+  <span class="nav-brand">✦ Amalia's Life OS</span>
+  <div class="nav-right">
+    <span id="sync-status" style="font-size:10px;color:var(--textlight);display:flex;align-items:center;gap:4px;">
+      <span class="sync-dot" id="sync-dot"></span>
+      <span id="sync-label">Local</span>
+    </span>
+    <button class="auth-btn" id="auth-btn" onclick="handleAuth()">
+      <span id="auth-label">Sign in</span>
+    </button>
+  </div>
+</nav>
+
+<!-- ════════════════════ HOME ════════════════════ -->
+<div id="page-home" class="page active">
+
+  <div id="burnout-alert" class="burnout-card warning hidden">
+    <div class="burnout-icon">🌿</div>
+    <div class="burnout-title">A gentle pause, Amalia</div>
+    <div class="burnout-msg">Your habit tracking shows a drop this week. You might be entering sprint-burnout mode. Simplify, don't stop. One small act of life today is enough.</div>
+  </div>
+
+  <!-- HERO -->
+  <div class="hero">
+    <div class="hero-eyebrow">Anchor Verse</div>
+    <div class="hero-ayah">"And whoever puts their trust in Allah, then He is sufficient for them."</div>
+    <div class="hero-ref">— Surah At-Talaq 65:3</div>
+    <div class="hero-divider"></div>
+    <div class="hero-belief">"Allah loves His servants, and I choose to embrace the path He has written for me. So I will strive with trust, patience, and sincerity."</div>
+    <div class="hero-purpose">To become a woman who builds meaningful impact — strengthening my family, growing in knowledge, and leveraging AI, finance, and systems to contribute to Palestine in a sustainable way.</div>
+  </div>
+
+  <!-- NORTH STAR -->
+  <div class="card">
+    <div class="card-title">✦ North Star <span id="cycle-year-label">2026</span></div>
+    <ul class="star-list" id="north-star-list">
+      <li><span class="star-num">1</span><span class="editable" contenteditable="true" onblur="saveEditable('ns1',this)">Marriage readiness &amp; warm family life close to home</span></li>
+      <li><span class="star-num">2</span><span class="editable" contenteditable="true" onblur="saveEditable('ns2',this)">Enjoying &amp; becoming competent in PBJ / Procurement (incl. PP role)</span></li>
+      <li><span class="star-num">3</span><span class="editable" contenteditable="true" onblur="saveEditable('ns3',this)">Helping my family become happier, more alive, and supported</span></li>
+    </ul>
+    <p class="small-note">Everything else supports these three. Tap any item to edit.</p>
+  </div>
+
+  <!-- CYCLE INFO -->
+  <div class="card" id="cycle-info-card">
+    <div class="card-title">📍 Current Chapter</div>
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+      <div>
+        <div style="font-family:'Cormorant Garamond',serif;font-size:18px;color:var(--mossdark);" id="cycle-name-display">Chapter 1</div>
+        <div style="font-size:12px;color:var(--textlight);" id="cycle-dates-display">Jun 2026 → Jan 2027</div>
+      </div>
+      <div style="text-align:right;">
+        <div style="font-size:22px;font-weight:500;color:var(--moss);" id="cycle-day-num">Day 1</div>
+        <div style="font-size:11px;color:var(--textlight);">of <span id="cycle-total-days">214</span> days</div>
+      </div>
+    </div>
+    <div class="progress-bar"><div class="progress-fill" id="cycle-progress-bar" style="width:0%"></div></div>
+    <div style="display:flex;justify-content:space-between;margin-top:5px;">
+      <span style="font-size:11px;color:var(--textlight);" id="cycle-start-label">Jun 1</span>
+      <span style="font-size:11px;color:var(--moss);" id="cycle-pct-label">0%</span>
+      <span style="font-size:11px;color:var(--textlight);" id="cycle-end-label">Jan 1</span>
+    </div>
+  </div>
+
+  <!-- MONTHLY SNAPSHOT -->
+  <div class="card">
+    <div class="card-title" id="home-month-title">🌿 This Month's Focus</div>
+    <div id="home-focus-snapshot">
+      <div class="focus-item">
+        <div class="focus-label">Focus 1</div>
+        <div class="focus-name editable" contenteditable="true" onblur="saveEditable('focus1_name',this)">PBJ Confidence &amp; Competence</div>
+        <div class="focus-sub editable" contenteditable="true" onblur="saveEditable('focus1_sub',this)">Build fluency in procurement; prepare for PP role with confidence.</div>
+        <div class="progress-wrap">
+          <div class="progress-row">
+            <span class="progress-label">Progress</span>
+            <span class="progress-pct" id="focus1-pct">0%</span>
+          </div>
+          <div class="progress-bar"><div class="progress-fill" id="focus1-bar" style="width:0%"></div></div>
+        </div>
+        <span class="status-tag green"><span class="status-dot"></span>On Track</span>
+      </div>
+      <div class="focus-item">
+        <div class="focus-label">Focus 2</div>
+        <div class="focus-name editable" contenteditable="true" onblur="saveEditable('focus2_name',this)">Financial Org &amp; Marriage Readiness</div>
+        <div class="focus-sub editable" contenteditable="true" onblur="saveEditable('focus2_sub',this)">Build savings habit, clarify marriage readiness emotionally and practically.</div>
+        <div class="progress-wrap">
+          <div class="progress-row">
+            <span class="progress-label">Progress</span>
+            <span class="progress-pct" id="focus2-pct">0%</span>
+          </div>
+          <div class="progress-bar"><div class="progress-fill" id="focus2-bar" style="width:0%"></div></div>
+        </div>
+        <span class="status-tag amber"><span class="status-dot"></span>In Progress</span>
+      </div>
+    </div>
+    <p class="small-note italic">All other areas = minimum viable effort this month.</p>
+  </div>
+
+  <!-- LIFE STATUS -->
+  <div class="card">
+    <div class="card-title">◎ Life Status This Week</div>
+    <div class="life-grid">
+      <div class="life-tile">
+        <div class="life-icon">🤲</div>
+        <div class="life-tile-name">Spiritual</div>
+        <div class="life-tile-status" id="ls-spiritual">—</div>
+        <div class="life-bar"><div class="life-bar-fill lb-spirit" id="ls-spirit-bar" style="width:0%"></div></div>
+      </div>
+      <div class="life-tile">
+        <div class="life-icon">🌿</div>
+        <div class="life-tile-name">Physical</div>
+        <div class="life-tile-status" id="ls-physical">—</div>
+        <div class="life-bar"><div class="life-bar-fill lb-body" id="ls-body-bar" style="width:0%"></div></div>
+      </div>
+      <div class="life-tile">
+        <div class="life-icon">🏡</div>
+        <div class="life-tile-name">Family</div>
+        <div class="life-tile-status" id="ls-family">—</div>
+        <div class="life-bar"><div class="life-bar-fill lb-heart" id="ls-heart-bar" style="width:0%"></div></div>
+      </div>
+      <div class="life-tile">
+        <div class="life-icon">📖</div>
+        <div class="life-tile-name">Learning</div>
+        <div class="life-tile-status" id="ls-learning">—</div>
+        <div class="life-bar"><div class="life-bar-fill lb-mind" id="ls-mind-bar" style="width:0%"></div></div>
+      </div>
+    </div>
+    <p class="small-note" id="life-status-note">Track your habits daily to see live status here.</p>
+  </div>
+
+  <!-- GENTLE REMINDER -->
+  <div class="card" style="background:linear-gradient(135deg,#EDF5E8,#F4F7F2);">
+    <div class="card-title">💬 Today's Gentle Reminder</div>
+    <div style="font-family:'Cormorant Garamond',serif;font-size:18px;line-height:1.6;color:var(--text);" id="daily-reminder">"You said this matters to you. 15 minutes is enough today."</div>
+    <p class="small-note" id="today-date-label">Loading date...</p>
+  </div>
+
+</div>
+
+<!-- ════════════════════ HABITS ════════════════════ -->
+<div id="page-habits" class="page">
+
+  <div class="week-nav">
+    <button class="week-nav-btn" onclick="changeWeek(-1)">‹</button>
+    <div class="week-label" id="week-label">Week 1</div>
+    <button class="week-nav-btn" onclick="changeWeek(1)">›</button>
+  </div>
+
+  <div id="burnout-habits" class="burnout-card warning hidden">
+    <div class="burnout-icon">⚠️</div>
+    <div class="burnout-title">Burnout signal detected</div>
+    <div class="burnout-msg">Your completion rate is below 30% this week. Switch to minimum viable mode. Rest is not quitting — it's wisdom.</div>
+  </div>
+
+  <!-- SPIRITUAL -->
+  <div class="habit-block" id="block-spiritual">
+    <div class="card-title" style="margin-bottom:10px;">🤲 Spiritual</div>
+    <div id="habits-spiritual"></div>
+    <button class="add-habit-btn" onclick="addHabit('spiritual')">+ Add spiritual habit</button>
+  </div>
+
+  <!-- PHYSICAL -->
+  <div class="habit-block" id="block-physical">
+    <div class="card-title" style="margin-bottom:10px;">🌿 Physical</div>
+    <div id="habits-physical"></div>
+    <button class="add-habit-btn" onclick="addHabit('physical')">+ Add physical habit</button>
+  </div>
+
+  <!-- FAMILY -->
+  <div class="habit-block" id="block-family">
+    <div class="card-title" style="margin-bottom:10px;">🏡 Family &amp; Emotional</div>
+    <div id="habits-family"></div>
+    <button class="add-habit-btn" onclick="addHabit('family')">+ Add family habit</button>
+  </div>
+
+  <!-- LEARNING -->
+  <div class="habit-block" id="block-learning">
+    <div class="card-title" style="margin-bottom:10px;">📖 Learning</div>
+    <div id="habits-learning"></div>
+    <button class="add-habit-btn" onclick="addHabit('learning')">+ Add learning habit</button>
+  </div>
+
+</div>
+
+<!-- ════════════════════ MONTHLY ════════════════════ -->
+<div id="page-monthly" class="page">
+
+  <div class="page-title" id="monthly-page-title">July 2026</div>
+  <div class="page-sub">Max 2 focus areas · everything else = maintenance</div>
+
+  <div class="card">
+    <div class="card-title">🎯 Focus Areas</div>
+    <div class="month-plan-card">
+      <span class="plan-mode-label mode-focus">Focus</span>
+      <div class="plan-name editable" contenteditable="true" onblur="saveEditable('m_focus1_name',this)">PBJ Confidence &amp; Competence</div>
+      <div class="plan-actions editable" contenteditable="true" onblur="saveEditable('m_focus1_actions',this)">↳ Study 1 procurement concept per week<br>↳ Shadow PP process, ask 1 question per session<br>↳ Write a brief learning note end of each week</div>
+    </div>
+    <div class="month-plan-card">
+      <span class="plan-mode-label mode-focus">Focus</span>
+      <div class="plan-name editable" contenteditable="true" onblur="saveEditable('m_focus2_name',this)">Financial Org &amp; Marriage Readiness</div>
+      <div class="plan-actions editable" contenteditable="true" onblur="saveEditable('m_focus2_actions',this)">↳ Set up savings allocation (% of salary)<br>↳ List and review personal values for marriage<br>↳ One honest conversation with a trusted person</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-title">🌱 Maintenance Areas (minimum viable)</div>
+    <div class="month-plan-card"><span class="plan-mode-label mode-maintain">Maintain</span><div class="plan-name">Spiritual</div><div class="plan-actions editable" contenteditable="true" onblur="saveEditable('m_maintain_spirit',this)">↳ Fajr + 1 short dua daily · Quran 5 min minimum</div></div>
+    <div class="month-plan-card"><span class="plan-mode-label mode-maintain">Maintain</span><div class="plan-name">Physical</div><div class="plan-actions editable" contenteditable="true" onblur="saveEditable('m_maintain_body',this)">↳ Walk 15 min, 3×/week · Sleep before midnight</div></div>
+    <div class="month-plan-card"><span class="plan-mode-label mode-maintain">Maintain</span><div class="plan-name">Family &amp; Emotional</div><div class="plan-actions editable" contenteditable="true" onblur="saveEditable('m_maintain_family',this)">↳ One meaningful moment per week · No isolation</div></div>
+  </div>
+
+  <div class="card">
+    <div class="card-title">📅 Chapter Timeline</div>
+    <div id="chapter-timeline"></div>
+    <p class="small-note">Set next month's focus in your Monthly Review. Plan max 1 month ahead.</p>
+  </div>
+
+  <div class="card">
+    <div class="card-title">🌸 Monthly Intention</div>
+    <div class="editable" contenteditable="true" onblur="saveEditable('monthly_intention',this)"
+      style="font-family:'Cormorant Garamond',serif;font-size:17px;color:var(--text);line-height:1.6;font-style:italic;min-height:40px;">"This month I move toward competence and clarity — not perfection. I grow steadily, rest intentionally, and trust the process."</div>
+  </div>
+
+</div>
+
+<!-- ════════════════════ REVIEW ════════════════════ -->
+<div id="page-review" class="page">
+
+  <div class="page-title">Reflection</div>
+  <div class="page-sub">Meaningful, not exhausting</div>
+
+  <!-- AUTO WEEKLY SUMMARY -->
+  <div class="auto-summary" id="weekly-auto-summary">
+    <div class="auto-summary-title">🌿 Auto-Generated Weekly Summary</div>
+    <div class="auto-summary-body" id="weekly-summary-text">Track habits this week to generate your summary.</div>
+    <div id="weekly-summary-stats" style="margin-top:10px;"></div>
+  </div>
+
+  <!-- WEEKLY REVIEW -->
+  <div class="card">
+    <div class="card-title">✦ Weekly Reflection</div>
+    <div class="week-nav" style="margin-bottom:18px;">
+      <button class="week-nav-btn" onclick="changeReviewWeek(-1)">‹</button>
+      <div class="week-label" id="review-week-label">Week 1</div>
+      <button class="week-nav-btn" onclick="changeReviewWeek(1)">›</button>
+    </div>
+
+    <div class="review-q">
+      <div class="review-q-label">Q1</div>
+      <div class="review-q-text">What moved forward this week?</div>
+      <textarea class="review-input" id="rw1" placeholder="Even small movement counts. What shifted?" oninput="autoSaveReview()"></textarea>
+    </div>
+    <div class="review-q">
+      <div class="review-q-label">Q2</div>
+      <div class="review-q-text">What made life feel meaningful this week?</div>
+      <textarea class="review-input" id="rw2" placeholder="A moment, a conversation, a quiet feeling..." oninput="autoSaveReview()"></textarea>
+    </div>
+    <div class="review-q">
+      <div class="review-q-label">Q3</div>
+      <div class="review-q-text">What did I learn — about work, or about myself?</div>
+      <textarea class="review-input" id="rw3" placeholder="One insight is enough." oninput="autoSaveReview()"></textarea>
+    </div>
+    <div class="review-q">
+      <div class="review-q-label">Q4</div>
+      <div class="review-q-text">How was my energy this week?</div>
+      <div class="energy-row" id="energy-row">
+        <button class="energy-btn" onclick="selectEnergy(this,'high')"><div class="energy-emoji">🔥</div><div class="energy-label">High</div></button>
+        <button class="energy-btn" onclick="selectEnergy(this,'steady')"><div class="energy-emoji">🌿</div><div class="energy-label">Steady</div></button>
+        <button class="energy-btn" onclick="selectEnergy(this,'low')"><div class="energy-emoji">🌙</div><div class="energy-label">Low</div></button>
+        <button class="energy-btn" onclick="selectEnergy(this,'hard')"><div class="energy-emoji">🌧️</div><div class="energy-label">Difficult</div></button>
+      </div>
+    </div>
+    <div class="review-q">
+      <div class="review-q-label">Q5</div>
+      <div class="review-q-text">Am I still moving toward the woman I want to become?</div>
+      <textarea class="review-input" id="rw5" placeholder="Honest reflection. Not judgment." oninput="autoSaveReview()"></textarea>
+    </div>
+    <button class="btn btn-primary" onclick="saveWeeklyReview()">Save Week's Reflection ✦</button>
+  </div>
+
+  <!-- AUTO MONTHLY SUMMARY -->
+  <div class="auto-summary" id="monthly-auto-summary" style="background:linear-gradient(135deg,#EDF5E8,var(--goldpale));">
+    <div class="auto-summary-title">🌙 Auto-Generated Monthly Summary</div>
+    <div class="auto-summary-body" id="monthly-summary-text">Complete 2+ weeks of habit tracking to generate your monthly summary.</div>
+    <div id="monthly-summary-stats" style="margin-top:10px;"></div>
+  </div>
+
+  <!-- MONTHLY REVIEW -->
+  <div class="card">
+    <div class="card-title">🌙 Monthly Review</div>
+    <p class="small-note" style="margin-bottom:16px;">30–45 minutes · Last Saturday of the month · Be kind with yourself</p>
+
+    <div class="review-q">
+      <div class="review-q-label">Q1</div>
+      <div class="review-q-text">What actually progressed this month?</div>
+      <textarea class="review-input" id="rm1" placeholder="Evidence, not feelings. What genuinely moved?" oninput="autoSaveMonthlyReview()"></textarea>
+    </div>
+    <div class="review-q">
+      <div class="review-q-label">Q2</div>
+      <div class="review-q-text">What got stuck — and why?</div>
+      <textarea class="review-input" id="rm2" placeholder="Be honest. No shame. What blocked you?" oninput="autoSaveMonthlyReview()"></textarea>
+    </div>
+    <div class="review-q">
+      <div class="review-q-label">Q3</div>
+      <div class="review-q-text">What needs to be simplified next month?</div>
+      <textarea class="review-input" id="rm3" placeholder="Remove before you add." oninput="autoSaveMonthlyReview()"></textarea>
+    </div>
+    <div class="review-q">
+      <div class="review-q-label">Q4</div>
+      <div class="review-q-text">What are my max 2 focus areas for next month?</div>
+      <textarea class="review-input" id="rm4" placeholder="Focus 1: ___ · Focus 2: ___" oninput="autoSaveMonthlyReview()"></textarea>
+    </div>
+    <div class="review-q">
+      <div class="review-q-label">Q5</div>
+      <div class="review-q-text">What core memories happened this month? 💛</div>
+      <textarea class="review-input" id="rm5" placeholder="A moment you want to keep forever..." oninput="autoSaveMonthlyReview()"></textarea>
+    </div>
+    <button class="btn btn-primary" onclick="saveMonthlyReview()">Save Monthly Review ✦</button>
+  </div>
+
+</div>
+
+<!-- ════════════════════ MEMORIES ════════════════════ -->
+<div id="page-memories" class="page">
+
+  <div class="page-title">Core Memories</div>
+  <div class="page-sub">A life archive · the moments that matter</div>
+
+  <div class="memory-add" onclick="openMemoryModal()">
+    <div class="memory-add-icon">📷</div>
+    <div class="memory-add-text">Add a new memory · Tap to record a moment</div>
+  </div>
+
+  <div id="memories-list">
+    <!-- Sample memories -->
+    <div class="memory-entry">
+      <div class="memory-img">🌅<div class="memory-img-label">July 2026</div></div>
+      <div class="memory-body">
+        <div class="memory-date">July 4, 2026 · Saturday</div>
+        <div class="memory-title">Morning with Mama</div>
+        <div class="memory-story">We sat together after Fajr and talked about nothing in particular — the garden, her childhood, the cat. I didn't have my phone. It was the most present I'd felt in weeks.</div>
+        <div class="memory-why">❤️ Because this is exactly the rooted life I'm building toward.</div>
+      </div>
+    </div>
+    <div class="memory-entry">
+      <div class="memory-img" style="background:linear-gradient(135deg,var(--sagepale),var(--parchment));">🌿<div class="memory-img-label">June 2026</div></div>
+      <div class="memory-body">
+        <div class="memory-date">June 22, 2026 · Sunday</div>
+        <div class="memory-title">First Day I Felt Competent at Work</div>
+        <div class="memory-story">Presented a procurement summary in a meeting. My manager nodded. I didn't stumble once. Walked out and felt — for the first time — that I actually belong here.</div>
+        <div class="memory-why">❤️ Because growth is quiet and then suddenly loud.</div>
+      </div>
+    </div>
+  </div>
+  <p class="small-note text-center">Every month, add at least one memory. These are yours forever.</p>
+</div>
+
+<!-- ════════════════════ AUDIT ════════════════════ -->
+<div id="page-audit" class="page">
+
+  <div class="page-title">6-Month Life Audit</div>
+  <div class="page-sub" id="audit-sub">Jun 2026 → Jan 2027 · Your story so far</div>
+
+  <div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap;">
+    <button class="btn-outline" onclick="generateAudit()">✦ Generate Audit</button>
+    <button class="btn-outline" onclick="exportAuditPDF()">📄 Export PDF</button>
+    <button class="btn-outline" onclick="window.print()">🖨️ Print</button>
+  </div>
+
+  <div id="audit-content">
+
+    <!-- 1. STRATEGIC SUMMARY -->
+    <div class="card audit-section">
+      <div class="card-title">1 · Strategic Summary</div>
+      <div id="audit-strategic">
+        <div class="audit-kv"><span class="audit-k">Chapter</span><span class="audit-v" id="a-chapter">—</span></div>
+        <div class="audit-kv"><span class="audit-k">Overall Habit Consistency</span><span class="audit-v" id="a-consistency">—</span></div>
+        <div class="audit-kv"><span class="audit-k">Strongest Life Area</span><span class="audit-v" id="a-strongest">—</span></div>
+        <div class="audit-kv"><span class="audit-k">Area Needing Care</span><span class="audit-v" id="a-weakest">—</span></div>
+        <div class="audit-kv"><span class="audit-k">Focus 1 Progress</span><span class="audit-v" id="a-focus1">—</span></div>
+        <div class="audit-kv"><span class="audit-k">Focus 2 Progress</span><span class="audit-v" id="a-focus2">—</span></div>
+        <div class="audit-kv"><span class="audit-k">Days Tracked</span><span class="audit-v" id="a-days">—</span></div>
+      </div>
+    </div>
+
+    <!-- 2. NARRATIVE REFLECTION -->
+    <div class="card audit-section">
+      <div class="card-title">2 · Narrative Reflection</div>
+      <div class="audit-narrative editable" contenteditable="true" onblur="saveEditable('audit_lesson',this)" id="a-narrative">
+        <strong>Biggest lesson this chapter:</strong><br>
+        <span class="editable" contenteditable="true">Write your biggest lesson here...</span><br><br>
+        <strong>What Allah taught me:</strong><br>
+        <span class="editable" contenteditable="true">Reflect on what you learned spiritually...</span><br><br>
+        <strong>Identity growth:</strong><br>
+        <span class="editable" contenteditable="true">How did you grow as a person?</span><br><br>
+        <strong>Biggest struggle I overcame:</strong><br>
+        <span class="editable" contenteditable="true">What was hard and how did you move through it?</span>
+      </div>
+    </div>
+
+    <!-- 3. MEMORY TIMELINE -->
+    <div class="card audit-section">
+      <div class="card-title">3 · Memory Timeline</div>
+      <div id="audit-memories"></div>
+    </div>
+
+    <!-- 4. GRATITUDE ARCHIVE -->
+    <div class="card audit-section">
+      <div class="card-title">4 · Gratitude Archive</div>
+      <textarea class="review-input" id="audit-gratitude" placeholder="What are you most grateful for from this chapter? List everything — big and small."
+        style="min-height:120px;" oninput="saveEditable('audit_gratitude', this)"></textarea>
+    </div>
+
+    <!-- 5. BEFORE vs AFTER -->
+    <div class="card audit-section">
+      <div class="card-title">5 · Before vs. After Me</div>
+      <div class="before-after">
+        <div class="ba-side">
+          <div class="ba-label">Before (Start)</div>
+          <div class="ba-item editable" contenteditable="true" onblur="saveEditable('audit_before',this)">Where were you emotionally, professionally, spiritually when this chapter began?</div>
+        </div>
+        <div class="ba-side" style="background:#EDF5E8;">
+          <div class="ba-label">After (Now)</div>
+          <div class="ba-item editable" contenteditable="true" onblur="saveEditable('audit_after',this)">Who are you now? What has changed inside you?</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 6. NEXT CHAPTER INTENTION -->
+    <div class="card audit-section" style="background:linear-gradient(135deg,#EDF5E8,#F9FAF7);">
+      <div class="card-title">6 · Next Chapter Intention</div>
+      <div class="editable" contenteditable="true" onblur="saveEditable('audit_next_intention',this)"
+        style="font-family:'Cormorant Garamond',serif;font-size:18px;line-height:1.7;color:var(--mossdark);min-height:60px;">
+        "In my next chapter, I intend to..."
+      </div>
+      <textarea class="review-input mt8" id="audit-next-north-star" placeholder="What are my North Stars for the next chapter?" style="min-height:80px;" oninput="saveEditable('audit_next_ns',this)"></textarea>
+    </div>
+
+  </div>
+</div>
+
+<!-- ════════════════════ COMPASS ════════════════════ -->
+<div id="page-settings" class="page">
+
+  <div class="page-title">My Compass</div>
+  <div class="page-sub">The unchanging core · revisit when lost</div>
+
+  <!-- CHAPTER SETTINGS -->
+  <div class="card">
+    <div class="card-title">📅 Chapter Settings</div>
+    <div class="chapter-form">
+      <label>Chapter Name</label>
+      <input type="text" id="setting-chapter-name" placeholder="e.g. Chapter 1: Building Roots" oninput="updateCycleSettings()">
+      <label>Start Date</label>
+      <input type="date" id="setting-start" oninput="updateCycleSettings()">
+      <label>End Date</label>
+      <input type="date" id="setting-end" oninput="updateCycleSettings()">
+    </div>
+    <button class="btn btn-primary" onclick="saveCycleSettings()">Save Chapter Settings ✦</button>
+    <div class="divider"></div>
+    <button class="btn" onclick="openNewChapterModal()"
+      style="background:var(--parchment);color:var(--mossdark);width:100%;margin-top:0;">
+      🌱 Start New Chapter / Life Reset
+    </button>
+  </div>
+
+  <!-- REMINDERS & ICS -->
+  <div class="card">
+    <div class="card-title">🔔 Reminders &amp; Calendar</div>
+    <div class="reminder-strip">
+      <div class="ri-icon">📅</div>
+      <div>
+        <div class="ri-title">Weekly Reset</div>
+        <div class="ri-text">"You said this matters to you. 15 minutes is enough today."</div>
+        <div class="ri-time">Every Sunday · 8:00 PM</div>
+      </div>
+    </div>
+    <div class="reminder-strip">
+      <div class="ri-icon">🌙</div>
+      <div>
+        <div class="ri-title">Monthly Review</div>
+        <div class="ri-text">"What moved? What needs simplifying?"</div>
+        <div class="ri-time">Last Saturday of each month · 10:00 AM</div>
+      </div>
+    </div>
+    <div class="reminder-strip">
+      <div class="ri-icon">🌿</div>
+      <div>
+        <div class="ri-title">Burnout Check-in</div>
+        <div class="ri-text">"Are all four life areas getting minimum care?"</div>
+        <div class="ri-time">Every Wednesday · 9:00 PM</div>
+      </div>
+    </div>
+    <button class="btn btn-primary" style="margin-top:12px;" onclick="downloadICS()">
+      📥 Download Calendar Reminders (.ics)
+    </button>
+    <p class="small-note">Open the .ics file — it will import all reminders into Google Calendar, Apple Calendar, or any calendar app automatically.</p>
+  </div>
+
+  <!-- OPERATING RULES -->
+  <div class="card">
+    <div class="card-title">⚖️ My Operating Rules</div>
+    <ul class="star-list">
+      <li><span class="star-num">✓</span>Maximum 2 major focus areas per month</li>
+      <li><span class="star-num">✓</span>Small consistent progress beats perfection</li>
+      <li><span class="star-num">✓</span>Minimum viable habits — not optimal habits</li>
+      <li><span class="star-num">✓</span>Weekly reflection = 15 min max</li>
+      <li><span class="star-num">✓</span>Rest is not quitting. Simplify, don't stop.</li>
+      <li><span class="star-num">✓</span>Never plan more than 1 month ahead in detail</li>
+    </ul>
+  </div>
+
+  <!-- BURNOUT PATTERN -->
+  <div class="card" style="background:linear-gradient(135deg,#EDF5E8,#F9FAF7);">
+    <div class="card-title">⚠️ My Pattern to Watch</div>
+    <div style="font-family:'Cormorant Garamond',serif;font-size:16px;color:var(--mossdark);line-height:1.7;margin-bottom:10px;">
+      Hyperfocus → Isolate → Neglect life → Burnout → Guilt → Restart
+    </div>
+    <p style="font-size:12px;color:var(--textmid);line-height:1.7;">This system is designed against this pattern. When you catch yourself hyperfocusing — good. You caught it. Now add one small act of life: a walk, a meal with family, 5 min of Quran. That's enough.</p>
+    <div style="margin-top:12px;padding:12px;background:rgba(255,255,255,0.6);border-radius:12px;border:1px solid var(--sage);">
+      <div style="font-size:12px;color:var(--moss);font-weight:500;margin-bottom:4px;">When you feel it coming:</div>
+      <div style="font-size:12px;color:var(--textmid);line-height:1.8;">🌿 Reduce to minimum viable habits<br>🤲 Return to the anchor verse<br>🏡 Reach toward one person you love<br>📖 Write one honest sentence</div>
+    </div>
+  </div>
+
+  <!-- REUSE -->
+  <div class="card">
+    <div class="card-title">🔁 Reuse This System</div>
+    <p style="font-size:12px;color:var(--textlight);line-height:1.8;margin-bottom:10px;">Every new life chapter, only change these 4 things:</p>
+    <div style="display:flex;flex-direction:column;gap:8px;">
+      <div style="background:var(--parchment);border-radius:10px;padding:10px 12px;font-size:12px;color:var(--text);"><strong>1.</strong> Chapter name, start date, end date (Chapter Settings above)</div>
+      <div style="background:var(--parchment);border-radius:10px;padding:10px 12px;font-size:12px;color:var(--text);"><strong>2.</strong> North Star goals</div>
+      <div style="background:var(--parchment);border-radius:10px;padding:10px 12px;font-size:12px;color:var(--text);"><strong>3.</strong> Monthly Focus Areas</div>
+      <div style="background:var(--parchment);border-radius:10px;padding:10px 12px;font-size:12px;color:var(--text);"><strong>4.</strong> Habits (add / remove as life evolves)</div>
+    </div>
+    <p class="small-note italic mt8">The compass, reviews, burnout system, memory archive — all stay forever.</p>
+  </div>
+
+  <p class="small-note text-center" id="version-label">Amalia's Life OS · Jun 2026 – Jan 2027</p>
+  <div class="spacer"></div>
+</div>
+
+<!-- ════════════════════ BOTTOM BAR ════════════════════ -->
+<div class="bottom-bar">
+  <button class="bottom-btn active" onclick="showPage('home')">
+    <div class="bb-icon">🏡</div><div class="bb-label">Home</div>
+  </button>
+  <button class="bottom-btn" onclick="showPage('habits')">
+    <div class="bb-icon">✦</div><div class="bb-label">Habits</div>
+  </button>
+  <button class="bottom-btn" onclick="showPage('monthly')">
+    <div class="bb-icon">🌿</div><div class="bb-label">Monthly</div>
+  </button>
+  <button class="bottom-btn" onclick="showPage('review')">
+    <div class="bb-icon">📝</div><div class="bb-label">Reflect</div>
+  </button>
+  <button class="bottom-btn" onclick="showPage('memories')">
+    <div class="bb-icon">📷</div><div class="bb-label">Memories</div>
+  </button>
+  <button class="bottom-btn" onclick="showPage('audit')">
+    <div class="bb-icon">🌙</div><div class="bb-label">Audit</div>
+  </button>
+  <button class="bottom-btn" onclick="showPage('settings')">
+    <div class="bb-icon">☽</div><div class="bb-label">Compass</div>
+  </button>
+</div>
+
+<!-- ════════════════════ MODALS ════════════════════ -->
+
+<!-- Memory modal -->
+<div class="modal-overlay" id="memory-modal">
+  <div class="modal-box" style="position:relative;">
+    <button class="modal-close" onclick="closeModal('memory-modal')">✕</button>
+    <div class="modal-title">Add a Core Memory</div>
+    <div class="modal-sub">Capture the moment before it fades.</div>
+    <label style="font-size:12px;color:var(--textlight);margin-bottom:4px;display:block;">Emoji / Photo symbol</label>
+    <input type="text" id="mem-emoji" placeholder="🌅" style="width:100%;background:var(--parchment);border:none;border-radius:10px;padding:10px 14px;font-size:20px;margin-bottom:10px;outline:none;">
+    <label style="font-size:12px;color:var(--textlight);margin-bottom:4px;display:block;">Title</label>
+    <input type="text" id="mem-title" placeholder="Morning with Mama" style="width:100%;background:var(--parchment);border:none;border-radius:10px;padding:10px 14px;font-size:13px;margin-bottom:10px;outline:none;">
+    <label style="font-size:12px;color:var(--textlight);margin-bottom:4px;display:block;">Story</label>
+    <textarea id="mem-story" placeholder="What happened? Paint the picture." style="width:100%;background:var(--parchment);border:none;border-radius:10px;padding:10px 14px;font-size:13px;min-height:80px;resize:none;outline:none;margin-bottom:10px;"></textarea>
+    <label style="font-size:12px;color:var(--textlight);margin-bottom:4px;display:block;">Why it mattered ❤️</label>
+    <input type="text" id="mem-why" placeholder="Because..." style="width:100%;background:var(--parchment);border:none;border-radius:10px;padding:10px 14px;font-size:13px;margin-bottom:16px;outline:none;">
+    <button class="btn btn-primary" onclick="saveMemory()">Save Memory ✦</button>
+  </div>
+</div>
+
+<!-- New Chapter modal -->
+<div class="modal-overlay" id="chapter-modal">
+  <div class="modal-box" style="position:relative;">
+    <button class="modal-close" onclick="closeModal('chapter-modal')">✕</button>
+    <div class="modal-title">🌱 New Chapter / Life Reset</div>
+    <div class="modal-sub">Start a fresh cycle. Your memories and past reflections are preserved.</div>
+    <div class="chapter-form">
+      <label>New Chapter Name</label>
+      <input type="text" id="nc-name" placeholder="e.g. Chapter 2: Growing Roots">
+      <label>Start Date</label>
+      <input type="date" id="nc-start">
+      <label>End Date</label>
+      <input type="date" id="nc-end">
+      <label>Your new North Star (optional)</label>
+      <input type="text" id="nc-northstar" placeholder="What matters most this chapter?">
+    </div>
+    <div style="background:var(--parchment);border-radius:12px;padding:12px;margin-bottom:14px;font-size:12px;color:var(--textmid);line-height:1.6;">
+      ✦ Your memories, reflections, and past data will be archived.<br>
+      ✦ Habits reset to a fresh week.<br>
+      ✦ You can always look back at previous chapters.
+    </div>
+    <button class="btn btn-primary" onclick="startNewChapter()">Begin New Chapter ✦</button>
+  </div>
+</div>
+
+<!-- Add Habit modal -->
+<div class="modal-overlay" id="habit-modal">
+  <div class="modal-box" style="position:relative;">
+    <button class="modal-close" onclick="closeModal('habit-modal')">✕</button>
+    <div class="modal-title">Add Habit</div>
+    <div class="modal-sub">Keep it simple. One small thing done consistently.</div>
+    <input type="hidden" id="habit-modal-category">
+    <label style="font-size:12px;color:var(--textlight);margin-bottom:4px;display:block;">Habit name</label>
+    <input type="text" id="habit-modal-name" placeholder="e.g. Fajr on time" style="width:100%;background:var(--parchment);border:none;border-radius:10px;padding:10px 14px;font-size:13px;margin-bottom:10px;outline:none;">
+    <label style="font-size:12px;color:var(--textlight);margin-bottom:4px;display:block;">Target</label>
+    <input type="text" id="habit-modal-target" placeholder="e.g. Daily · 5×/week · 3×/week" style="width:100%;background:var(--parchment);border:none;border-radius:10px;padding:10px 14px;font-size:13px;margin-bottom:16px;outline:none;">
+    <button class="btn btn-primary" onclick="confirmAddHabit()">Add Habit ✦</button>
+  </div>
+</div>
+
+<!-- ════════════════════════════════════════════════════
+     JAVASCRIPT
+════════════════════════════════════════════════════ -->
+<script>
+/* ═══════════════ STATE ═══════════════ */
+let state = {
+  cycle: {
+    name: 'Chapter 1',
+    start: '2026-06-01',
+    end:   '2027-01-01'
+  },
+  habits: {
+    spiritual: [
+      { id:'sp1', name:'Fajr on time',        target:'Daily' },
+      { id:'sp2', name:'Quran (min. 5 min)',   target:'5×/week' },
+      { id:'sp3', name:'Morning dua',          target:'Daily' }
+    ],
+    physical: [
+      { id:'ph1', name:'Walk / light movement', target:'3×/week' },
+      { id:'ph2', name:'Sleep before midnight', target:'5×/week' },
+      { id:'ph3', name:'Nourishing meals',      target:'Daily' }
+    ],
+    family: [
+      { id:'fa1', name:'Meaningful family moment', target:'1×/week' },
+      { id:'fa2', name:'Social contact (no isolation)', target:'3×/week' }
+    ],
+    learning: [
+      { id:'le1', name:'PBJ / procurement study', target:'15 min, 4×/week' },
+      { id:'le2', name:'Weekly learning note',     target:'1×/week' }
+    ]
+  },
+  // checks: { 'YYYY-WW': { habitId: [bool×7] } }
+  checks: {},
+  // reviews: { 'YYYY-WW': { q1,q2,q3,q4,q5,energy } }
+  weeklyReviews: {},
+  monthlyReviews: {},
+  editables: {},
+  memories: [],
+  energy: {},   // 'YYYY-WW' -> 'high'|'steady'|'low'|'hard'
+  currentWeek: 0,  // offset from 'now' week
+  reviewWeek: 0
+};
+
+/* ═══════════════ PERSISTENCE ═══════════════ */
+function saveLocal() {
+  localStorage.setItem('amaliaLifeOS', JSON.stringify(state));
+  if (window._saveCloud) window._saveCloud(state);
+}
+function loadLocal() {
+  const raw = localStorage.getItem('amaliaLifeOS');
+  if (raw) {
+    try {
+      const saved = JSON.parse(raw);
+      state = { ...state, ...saved };
+      // ensure nested objects exist
+      state.habits    = state.habits    || {};
+      state.checks    = state.checks    || {};
+      state.weeklyReviews  = state.weeklyReviews  || {};
+      state.monthlyReviews = state.monthlyReviews || {};
+      state.editables = state.editables || {};
+      state.memories  = state.memories  || [];
+      state.energy    = state.energy    || {};
+    } catch(e) {}
+  }
+}
+window._applyData = (data) => {
+  state = { ...state, ...data };
+  initAll();
+};
+
+/* ═══════════════ AUTH UI ═══════════════ */
+window._updateAuthUI = (user) => {
+  const btn = document.getElementById('auth-btn');
+  const label = document.getElementById('auth-label');
+  const dot   = document.getElementById('sync-dot');
+  const slabel= document.getElementById('sync-label');
+  if (user) {
+    label.textContent = user.displayName ? user.displayName.split(' ')[0] : 'Signed in';
+    btn.classList.add('signed-in');
+    dot.classList.add('live');
+    slabel.textContent = 'Synced';
+  } else {
+    label.textContent = 'Sign in';
+    btn.classList.remove('signed-in');
+    dot.classList.remove('live');
+    slabel.textContent = 'Local';
+  }
+};
+function handleAuth() {
+  const label = document.getElementById('auth-label');
+  if (label.textContent === 'Sign in') window._signIn && window._signIn();
+  else window._signOut && window._signOut();
+}
+
+/* ═══════════════ WEEK KEY ═══════════════ */
+function getWeekKey(offset=0) {
+  const d = new Date();
+  d.setDate(d.getDate() + offset * 7);
+  const jan1 = new Date(d.getFullYear(), 0, 1);
+  const week = Math.ceil(((d - jan1) / 86400000 + jan1.getDay() + 1) / 7);
+  return `${d.getFullYear()}-W${String(week).padStart(2,'0')}`;
+}
+function getMonthKey(offset=0) {
+  const d = new Date();
+  d.setMonth(d.getMonth() + offset);
+  return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;
+}
+
+/* ═══════════════ NAVIGATION ═══════════════ */
+const PAGES = ['home','habits','monthly','review','memories','audit','settings'];
+function showPage(id) {
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.bottom-btn').forEach(b => b.classList.remove('active'));
+  document.getElementById('page-' + id).classList.add('active');
+  const idx = PAGES.indexOf(id);
+  const btns = document.querySelectorAll('.bottom-btn');
+  if (btns[idx]) btns[idx].classList.add('active');
+  window.scrollTo(0,0);
+  if (id === 'review') renderReview();
+  if (id === 'audit')  generateAudit();
+}
+
+/* ═══════════════ EDITABLE FIELDS ═══════════════ */
+function saveEditable(key, el) {
+  const val = el.tagName === 'TEXTAREA' ? el.value : el.innerText;
+  state.editables[key] = val;
+  saveLocal();
+}
+function loadEditables() {
+  Object.entries(state.editables).forEach(([key, val]) => {
+    // textarea
+    const ta = document.getElementById(key);
+    if (ta && ta.tagName === 'TEXTAREA') { ta.value = val; return; }
+    // contenteditable
+    document.querySelectorAll(`[onblur*="${key}"]`).forEach(el => {
+      if (el.tagName !== 'TEXTAREA') el.innerText = val;
+    });
+  });
+}
+
+/* ═══════════════ CYCLE / CHAPTER ═══════════════ */
+function updateCycleUI() {
+  const start = new Date(state.cycle.start + 'T00:00:00');
+  const end   = new Date(state.cycle.end   + 'T00:00:00');
+  const now   = new Date();
+  const totalDays = Math.max(1, Math.round((end - start) / 86400000));
+  const elapsed   = Math.max(0, Math.round((now - start) / 86400000));
+  const pct = Math.min(100, Math.round(elapsed / totalDays * 100));
+
+  document.getElementById('cycle-name-display').textContent = state.cycle.name || 'Chapter 1';
+  document.getElementById('cycle-dates-display').textContent =
+    `${fmtDate(start,'short')} → ${fmtDate(end,'short')}`;
+  document.getElementById('cycle-day-num').textContent = `Day ${Math.max(1,elapsed)}`;
+  document.getElementById('cycle-total-days').textContent = totalDays;
+  document.getElementById('cycle-progress-bar').style.width = pct + '%';
+  document.getElementById('cycle-pct-label').textContent = pct + '%';
+  document.getElementById('cycle-start-label').textContent = fmtDate(start,'short');
+  document.getElementById('cycle-end-label').textContent   = fmtDate(end,'short');
+  document.getElementById('cycle-year-label').textContent  = start.getFullYear();
+  document.getElementById('version-label').textContent =
+    `Amalia's Life OS · ${fmtDate(start,'short')} – ${fmtDate(end,'short')}`;
+  document.getElementById('audit-sub').textContent =
+    `${fmtDate(start,'short')} → ${fmtDate(end,'short')} · Your story so far`;
+
+  // settings inputs
+  document.getElementById('setting-chapter-name').value = state.cycle.name || '';
+  document.getElementById('setting-start').value = state.cycle.start || '';
+  document.getElementById('setting-end').value   = state.cycle.end   || '';
+
+  renderTimeline();
+}
+function updateCycleSettings() {
+  state.cycle.name  = document.getElementById('setting-chapter-name').value;
+  state.cycle.start = document.getElementById('setting-start').value;
+  state.cycle.end   = document.getElementById('setting-end').value;
+}
+function saveCycleSettings() {
+  updateCycleSettings();
+  saveLocal();
+  updateCycleUI();
+  toast('Chapter settings saved ✦');
+}
+function renderTimeline() {
+  const start = new Date(state.cycle.start + 'T00:00:00');
+  const end   = new Date(state.cycle.end   + 'T00:00:00');
+  const months = [];
+  const cur = new Date(start.getFullYear(), start.getMonth(), 1);
+  while (cur <= end) {
+    months.push(new Date(cur));
+    cur.setMonth(cur.getMonth() + 1);
+  }
+  const now = new Date();
+  const html = months.map((m, i) => {
+    const isCurrent = m.getFullYear() === now.getFullYear() && m.getMonth() === now.getMonth();
+    const isPast    = m < new Date(now.getFullYear(), now.getMonth(), 1);
+    const tag = isCurrent ? 'tag-green' : isPast ? 'tag-earth' : 'tag-gold';
+    const badge = isCurrent ? '← Now' : isPast ? 'Done' : 'Upcoming';
+    return `<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 10px;border-radius:10px;background:${isCurrent?'#EDF5E8':'var(--parchment)'};margin-bottom:6px;">
+      <span style="font-size:12px;${isCurrent?'font-weight:500;':''}">${m.toLocaleDateString('en-US',{month:'long',year:'numeric'})}</span>
+      <span class="tag ${tag}">${badge}</span>
+    </div>`;
+  }).join('');
+  document.getElementById('chapter-timeline').innerHTML = html;
+}
+
+/* ═══════════════ HABITS ═══════════════ */
+const DAY_LABELS = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+function renderHabits() {
+  const wk = getWeekKey(state.currentWeek);
+  // update week label
+  const d = new Date();
+  d.setDate(d.getDate() + state.currentWeek * 7);
+  document.getElementById('week-label').textContent =
+    `Week of ${d.toLocaleDateString('en-US',{month:'short',day:'numeric'})}`;
+
+  ['spiritual','physical','family','learning'].forEach(cat => {
+    const container = document.getElementById('habits-' + cat);
+    if (!container) return;
+    const habits = state.habits[cat] || [];
+    container.innerHTML = habits.map((h, hi) => {
+      const checks = getChecks(wk, h.id);
+      const done = checks.filter(Boolean).length;
+      return `<div class="habit-item" id="hi-${h.id}">
+        <div class="habit-header">
+          <div class="habit-name-row">
+            <div class="habit-name editable" contenteditable="true"
+              onblur="renameHabit('${cat}',${hi},this)">${h.name}</div>
+            <div class="habit-target editable" contenteditable="true"
+              onblur="retargetHabit('${cat}',${hi},this)">${h.target}</div>
+          </div>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <span class="habit-streak">${done}/7 ✦</span>
+            <button onclick="removeHabit('${cat}',${hi})"
+              style="background:none;border:none;cursor:pointer;color:var(--textlight);font-size:14px;padding:2px 4px;">×</button>
+          </div>
+        </div>
+        <div class="day-grid">
+          ${DAY_LABELS.map((dl, di) => {
+            const isChecked = checks[di];
+            const isToday = di === getTodayDayIdx() && state.currentWeek === 0;
+            return `<div class="day-cell">
+              <div class="day-label">${dl}</div>
+              <div class="day-check ${isChecked?'checked':''} ${isToday?'today':''}"
+                onclick="toggleCheck('${wk}','${h.id}',${di},this)">
+                ${isChecked ? '✓' : ''}
+              </div>
+            </div>`;
+          }).join('')}
+        </div>
+      </div>`;
+    }).join('');
+  });
+
+  updateLifeStatus();
+  updateFocusProgress();
+  checkBurnoutAlert();
+}
+function getTodayDayIdx() {
+  const d = new Date().getDay();
+  return d === 0 ? 6 : d - 1; // Mon=0 ... Sun=6
+}
+function getChecks(wk, hid) {
+  if (!state.checks[wk]) state.checks[wk] = {};
+  if (!state.checks[wk][hid]) state.checks[wk][hid] = Array(7).fill(false);
+  return state.checks[wk][hid];
+}
+function toggleCheck(wk, hid, di, el) {
+  if (!state.checks[wk]) state.checks[wk] = {};
+  if (!state.checks[wk][hid]) state.checks[wk][hid] = Array(7).fill(false);
+  state.checks[wk][hid][di] = !state.checks[wk][hid][di];
+  const checked = state.checks[wk][hid][di];
+  el.classList.toggle('checked', checked);
+  el.textContent = checked ? '✓' : '';
+  // update streak badge
+  const done = state.checks[wk][hid].filter(Boolean).length;
+  const badge = document.querySelector(`#hi-${hid} .habit-streak`);
+  if (badge) badge.textContent = `${done}/7 ✦`;
+  saveLocal();
+  updateLifeStatus();
+  updateFocusProgress();
+  checkBurnoutAlert();
+}
+function changeWeek(dir) {
+  state.currentWeek += dir;
+  renderHabits();
+}
+function addHabit(cat) {
+  document.getElementById('habit-modal-category').value = cat;
+  document.getElementById('habit-modal-name').value = '';
+  document.getElementById('habit-modal-target').value = '';
+  openModal('habit-modal');
+}
+function confirmAddHabit() {
+  const cat  = document.getElementById('habit-modal-category').value;
+  const name = document.getElementById('habit-modal-name').value.trim();
+  const target = document.getElementById('habit-modal-target').value.trim();
+  if (!name) return;
+  if (!state.habits[cat]) state.habits[cat] = [];
+  state.habits[cat].push({ id: 'h' + Date.now(), name, target: target || 'Daily' });
+  saveLocal();
+  closeModal('habit-modal');
+  renderHabits();
+}
+function removeHabit(cat, idx) {
+  if (!confirm('Remove this habit?')) return;
+  state.habits[cat].splice(idx, 1);
+  saveLocal();
+  renderHabits();
+}
+function renameHabit(cat, idx, el) {
+  state.habits[cat][idx].name = el.innerText.trim();
+  saveLocal();
+}
+function retargetHabit(cat, idx, el) {
+  state.habits[cat][idx].target = el.innerText.trim();
+  saveLocal();
+}
+
+/* ═══════════════ LIFE STATUS ═══════════════ */
+function getWeekCompletionRate(cats) {
+  const wk = getWeekKey(0);
+  let total = 0, done = 0;
+  cats.forEach(cat => {
+    (state.habits[cat] || []).forEach(h => {
+      const c = getChecks(wk, h.id);
+      total += 7; done += c.filter(Boolean).length;
+    });
+  });
+  return total ? done / total : 0;
+}
+function rateLabel(r) {
+  if (r >= 0.75) return 'Thriving 🌿';
+  if (r >= 0.5)  return 'Steady ✦';
+  if (r >= 0.25) return 'Needs care 🌱';
+  return 'Minimum mode 🌙';
+}
+function updateLifeStatus() {
+  const rs = {
+    spiritual: getWeekCompletionRate(['spiritual']),
+    physical:  getWeekCompletionRate(['physical']),
+    family:    getWeekCompletionRate(['family']),
+    learning:  getWeekCompletionRate(['learning'])
+  };
+  document.getElementById('ls-spiritual').textContent = rateLabel(rs.spiritual);
+  document.getElementById('ls-physical').textContent  = rateLabel(rs.physical);
+  document.getElementById('ls-family').textContent    = rateLabel(rs.family);
+  document.getElementById('ls-learning').textContent  = rateLabel(rs.learning);
+  document.getElementById('ls-spirit-bar').style.width = Math.round(rs.spiritual*100)+'%';
+  document.getElementById('ls-body-bar').style.width   = Math.round(rs.physical*100)+'%';
+  document.getElementById('ls-heart-bar').style.width  = Math.round(rs.family*100)+'%';
+  document.getElementById('ls-mind-bar').style.width   = Math.round(rs.learning*100)+'%';
+  document.getElementById('life-status-note').textContent =
+    `Updated from this week's habit tracking · ${new Date().toLocaleDateString('en-US',{weekday:'long'})}`;
+}
+function updateFocusProgress() {
+  const overall = getWeekCompletionRate(['spiritual','physical','family','learning']);
+  const pct = Math.round(overall * 100);
+  // crude proxy — use learning for focus 1, family for focus 2
+  const f1 = Math.round(getWeekCompletionRate(['learning']) * 100);
+  const f2 = Math.round(getWeekCompletionRate(['family']) * 100);
+  document.getElementById('focus1-pct').textContent = f1 + '%';
+  document.getElementById('focus1-bar').style.width  = f1 + '%';
+  document.getElementById('focus2-pct').textContent = f2 + '%';
+  document.getElementById('focus2-bar').style.width  = f2 + '%';
+}
+function checkBurnoutAlert() {
+  const r = getWeekCompletionRate(['spiritual','physical','family','learning']);
+  const alertHome  = document.getElementById('burnout-alert');
+  const alertHabits= document.getElementById('burnout-habits');
+  if (r < 0.28) {
+    alertHome && alertHome.classList.remove('hidden');
+    alertHabits && alertHabits.classList.remove('hidden');
+  } else {
+    alertHome && alertHome.classList.add('hidden');
+    alertHabits && alertHabits.classList.add('hidden');
+  }
+}
+
+/* ═══════════════ REVIEW ═══════════════ */
+function changeReviewWeek(dir) {
+  state.reviewWeek += dir;
+  renderReview();
+}
+function renderReview() {
+  const wk  = getWeekKey(state.reviewWeek);
+  const d = new Date();
+  d.setDate(d.getDate() + state.reviewWeek * 7);
+  document.getElementById('review-week-label').textContent =
+    `Week of ${d.toLocaleDateString('en-US',{month:'short',day:'numeric'})}`;
+
+  // load saved answers
+  const wr = state.weeklyReviews[wk] || {};
+  ['rw1','rw2','rw3','rw5'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.value = wr[id.slice(2)] || '';
+  });
+  // energy
+  if (wr.energy) {
+    document.querySelectorAll('.energy-btn').forEach(btn => {
+      btn.classList.toggle('selected', btn.getAttribute('onclick')?.includes(wr.energy));
+    });
+  }
+  generateWeeklySummary(wk);
+  generateMonthlySummary();
+}
+function selectEnergy(btn, val) {
+  document.querySelectorAll('.energy-btn').forEach(b => b.classList.remove('selected'));
+  btn.classList.add('selected');
+  const wk = getWeekKey(state.reviewWeek);
+  if (!state.weeklyReviews[wk]) state.weeklyReviews[wk] = {};
+  state.weeklyReviews[wk].energy = val;
+  saveLocal();
+}
+function autoSaveReview() {
+  const wk = getWeekKey(state.reviewWeek);
+  if (!state.weeklyReviews[wk]) state.weeklyReviews[wk] = {};
+  ['1','2','3','5'].forEach(n => {
+    const el = document.getElementById('rw'+n);
+    if (el) state.weeklyReviews[wk][n] = el.value;
+  });
+  saveLocal();
+}
+function saveWeeklyReview() {
+  autoSaveReview();
+  toast('Weekly reflection saved ✦');
+}
+function autoSaveMonthlyReview() {
+  const mk = getMonthKey(0);
+  if (!state.monthlyReviews[mk]) state.monthlyReviews[mk] = {};
+  ['rm1','rm2','rm3','rm4','rm5'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) state.monthlyReviews[mk][id.slice(2)] = el.value;
+  });
+  saveLocal();
+}
+function saveMonthlyReview() {
+  autoSaveMonthlyReview();
+  toast('Monthly review saved ✦');
+}
+
+/* ═══════════════ AUTO SUMMARIES ═══════════════ */
+function generateWeeklySummary(wk) {
+  const cats = ['spiritual','physical','family','learning'];
+  const catNames = { spiritual:'Spiritual', physical:'Physical', family:'Family', learning:'Learning' };
+  const rates = {};
+  cats.forEach(c => rates[c] = getWeekCompletionRate([c]));
+  const overall = (Object.values(rates).reduce((a,b)=>a+b,0) / 4 * 100).toFixed(0);
+  const best  = cats.reduce((a,b) => rates[a]>=rates[b]?a:b);
+  const worst = cats.reduce((a,b) => rates[a]<=rates[b]?a:b);
+
+  let tone = '';
+  if (overall >= 70) tone = 'You showed up for yourself beautifully this week. Small consistency is building something real.';
+  else if (overall >= 40) tone = 'A steady week — not perfect, and that\'s okay. Minimum viable effort kept you grounded.';
+  else tone = 'This was a low week. That\'s allowed. You\'re still here, still tracking — that\'s the baseline that matters.';
+
+  let burnout = '';
+  if (rates.spiritual < 0.3 && rates.family < 0.3) {
+    burnout = '⚠️ Burnout signal: both spiritual and family areas are low. Please reach toward one small act in each.';
+  }
+
+  const wr = state.weeklyReviews[wk] || {};
+  const energy = wr.energy ? { high:'🔥 High energy', steady:'🌿 Steady', low:'🌙 Low energy', hard:'🌧️ Difficult week' }[wr.energy] : '';
+
+  const text = `${tone}${burnout?' '+burnout:''}\n\nStrongest area: ${catNames[best]} (${Math.round(rates[best]*100)}%) · Needs attention: ${catNames[worst]} (${Math.round(rates[worst]*100)}%)${energy ? '\nEnergy: '+energy : ''}`;
+  document.getElementById('weekly-summary-text').textContent = text;
+
+  const statsHTML = cats.map(c =>
+    `<span class="summary-stat">${catNames[c]} ${Math.round(rates[c]*100)}%</span>`
+  ).join('') + `<span class="summary-stat">Overall ${overall}%</span>`;
+  document.getElementById('weekly-summary-stats').innerHTML = statsHTML;
+}
+function generateMonthlySummary() {
+  // Gather all weeks in current month
+  const now = new Date();
+  const allChecks = Object.entries(state.checks);
+  let total = 0, done = 0;
+  allChecks.forEach(([wk, habits]) => {
+    // rough filter: check if year-month matches
+    if (!wk.startsWith(now.getFullYear()+'-W')) return;
+    Object.values(habits).forEach(arr => {
+      total += arr.length; done += arr.filter(Boolean).length;
+    });
+  });
+  const consistency = total ? Math.round(done/total*100) : 0;
+
+  let text = '';
+  if (total === 0) {
+    text = 'Complete 2+ weeks of habit tracking to generate your monthly summary.';
+  } else if (consistency >= 65) {
+    text = `You've been consistent this month — ${consistency}% overall habit completion. That's real growth. The woman you're becoming is showing up.`;
+  } else if (consistency >= 35) {
+    text = `This month has been a mixed bag — ${consistency}% consistency. Some weeks good, some challenging. That's life. What matters: you didn't fully stop.`;
+  } else {
+    text = `A tough month — ${consistency}% consistency. Before judging, ask: what was happening? What do you need to simplify next month? One thing at a time.`;
+  }
+
+  const mr = state.monthlyReviews[getMonthKey(0)] || {};
+  if (mr['1']) text += `\n\nYour note: "${mr['1'].slice(0,120)}${mr['1'].length>120?'...':''}"`;
+
+  document.getElementById('monthly-summary-text').textContent = text;
+  const statsHTML = `<span class="summary-stat">Monthly consistency ${consistency}%</span>`;
+  document.getElementById('monthly-summary-stats').innerHTML = statsHTML;
+}
+
+/* ═══════════════ 6-MONTH AUDIT ═══════════════ */
+function generateAudit() {
+  // chapter info
+  document.getElementById('a-chapter').textContent = state.cycle.name;
+
+  // overall consistency across all logged weeks
+  let total = 0, done = 0;
+  Object.values(state.checks).forEach(habits => {
+    Object.values(habits).forEach(arr => {
+      total += arr.length; done += arr.filter(Boolean).length;
+    });
+  });
+  const consistency = total ? Math.round(done/total*100) : 0;
+  document.getElementById('a-consistency').textContent = consistency + '%';
+
+  // strongest / weakest
+  const cats = ['spiritual','physical','family','learning'];
+  const catNames = { spiritual:'Spiritual 🤲', physical:'Physical 🌿', family:'Family 🏡', learning:'Learning 📖' };
+  const catRates = {};
+  cats.forEach(c => {
+    let t=0, d=0;
+    (state.habits[c]||[]).forEach(h => {
+      Object.values(state.checks).forEach(wk => {
+        const arr = wk[h.id] || [];
+        t += arr.length; d += arr.filter(Boolean).length;
+      });
+    });
+    catRates[c] = t ? d/t : 0;
+  });
+  const strongest = cats.reduce((a,b) => catRates[a]>=catRates[b]?a:b);
+  const weakest   = cats.reduce((a,b) => catRates[a]<=catRates[b]?a:b);
+  document.getElementById('a-strongest').textContent = `${catNames[strongest]} · ${Math.round(catRates[strongest]*100)}%`;
+  document.getElementById('a-weakest').textContent   = `${catNames[weakest]} · ${Math.round(catRates[weakest]*100)}%`;
+
+  document.getElementById('a-focus1').textContent = `${document.querySelector('[onblur*="focus1_name"]')?.innerText || 'Focus 1'} · ${document.getElementById('focus1-pct')?.textContent || '—'}`;
+  document.getElementById('a-focus2').textContent = `${document.querySelector('[onblur*="focus2_name"]')?.innerText || 'Focus 2'} · ${document.getElementById('focus2-pct')?.textContent || '—'}`;
+  document.getElementById('a-days').textContent   = Object.keys(state.checks).length + ' weeks tracked';
+
+  // Memory timeline in audit
+  const memHTML = state.memories.length
+    ? state.memories.map(m => `<div style="display:flex;gap:10px;padding:10px 0;border-bottom:1px solid var(--parchment);">
+        <div style="font-size:28px;flex-shrink:0;">${m.emoji||'🌿'}</div>
+        <div><div style="font-size:11px;color:var(--textlight);">${m.date||''}</div>
+        <div style="font-family:'Cormorant Garamond',serif;font-size:15px;font-weight:500;">${m.title||''}</div>
+        <div style="font-size:12px;color:var(--textlight);">${m.why||''}</div></div>
+      </div>`).join('')
+    : '<p style="font-size:12px;color:var(--textlight);">Add memories in the Memories tab to build your timeline.</p>';
+  document.getElementById('audit-memories').innerHTML = memHTML;
+
+  // Load saved audit fields
+  if (state.editables.audit_gratitude) {
+    document.getElementById('audit-gratitude').value = state.editables.audit_gratitude;
+  }
+}
+function exportAuditPDF() {
+  // Using print dialog as PDF export
+  window.print();
+}
+
+/* ═══════════════ MEMORIES ═══════════════ */
+function openMemoryModal() { openModal('memory-modal'); }
+function saveMemory() {
+  const emoji = document.getElementById('mem-emoji').value.trim() || '🌿';
+  const title = document.getElementById('mem-title').value.trim();
+  const story = document.getElementById('mem-story').value.trim();
+  const why   = document.getElementById('mem-why').value.trim();
+  if (!title) return;
+  const mem = {
+    id: Date.now(), emoji, title, story, why,
+    date: new Date().toLocaleDateString('en-US',{month:'long',day:'numeric',year:'numeric'})
+  };
+  state.memories.unshift(mem);
+  saveLocal();
+  renderMemories();
+  closeModal('memory-modal');
+  toast('Memory saved ❤️');
+}
+function renderMemories() {
+  const list = document.getElementById('memories-list');
+  if (!list) return;
+  const dynamicMems = state.memories.map(m => `
+    <div class="memory-entry">
+      <div class="memory-img" style="font-size:48px;">${m.emoji}
+        <div class="memory-img-label">${m.date}</div>
+      </div>
+      <div class="memory-body">
+        <div class="memory-date">${m.date}</div>
+        <div class="memory-title">${m.title}</div>
+        <div class="memory-story">${m.story}</div>
+        <div class="memory-why">❤️ ${m.why}</div>
+      </div>
+    </div>`).join('');
+
+  // keep sample entries if no memories saved
+  if (state.memories.length > 0) {
+    list.innerHTML = dynamicMems;
+  }
+}
+
+/* ═══════════════ NEW CHAPTER ═══════════════ */
+function openNewChapterModal() { openModal('chapter-modal'); }
+function startNewChapter() {
+  const name  = document.getElementById('nc-name').value.trim();
+  const start = document.getElementById('nc-start').value;
+  const end   = document.getElementById('nc-end').value;
+  if (!name || !start || !end) { toast('Please fill in all fields'); return; }
+  // Archive current data under old chapter name
+  if (!state.archivedChapters) state.archivedChapters = [];
+  state.archivedChapters.push({
+    cycle: { ...state.cycle },
+    checks: { ...state.checks },
+    weeklyReviews: { ...state.weeklyReviews },
+    monthlyReviews: { ...state.monthlyReviews },
+    memories: [...state.memories]
+  });
+  // Reset tracking but keep memories accumulated
+  state.cycle = { name, start, end };
+  state.checks = {};
+  state.weeklyReviews = {};
+  state.monthlyReviews = {};
+  state.currentWeek = 0;
+  state.reviewWeek = 0;
+  const ns = document.getElementById('nc-northstar').value.trim();
+  if (ns) {
+    state.editables['ns1'] = ns;
+    const nsEl = document.querySelector('[onblur*="ns1"]');
+    if (nsEl) nsEl.innerText = ns;
+  }
+  saveLocal();
+  closeModal('chapter-modal');
+  updateCycleUI();
+  renderHabits();
+  toast(`✦ ${name} has begun. A new chapter opens.`);
+}
+
+/* ═══════════════ ICS CALENDAR ═══════════════ */
+function downloadICS() {
+  const start = new Date(state.cycle.start + 'T00:00:00');
+  const end   = new Date(state.cycle.end   + 'T00:00:00');
+
+  function fmtICS(d) {
+    return d.toISOString().replace(/[-:]/g,'').slice(0,15)+'Z';
+  }
+  function rruleUntil(d) {
+    return d.toISOString().replace(/[-:]/g,'').slice(0,8) + 'T235959Z';
+  }
+
+  const until = rruleUntil(end);
+  const uid1 = 'weekly-reset@amalialifeos';
+  const uid2 = 'monthly-review@amalialifeos';
+  const uid3 = 'burnout-checkin@amalialifeos';
+
+  // Find first Sunday >= start at 20:00
+  const firstSun = new Date(start);
+  while (firstSun.getDay() !== 0) firstSun.setDate(firstSun.getDate()+1);
+  firstSun.setHours(20,0,0,0);
+
+  // Find first Wednesday >= start at 21:00
+  const firstWed = new Date(start);
+  while (firstWed.getDay() !== 3) firstWed.setDate(firstWed.getDate()+1);
+  firstWed.setHours(21,0,0,0);
+
+  // First monthly last Saturday: approximate with BYSETPOS=-1
+  const firstSat = new Date(start);
+  firstSat.setDate(1); firstSat.setMonth(firstSat.getMonth());
+  firstSat.setHours(10,0,0,0);
+
+  const ics = `BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//Amalia Life OS//EN
+CALSCALE:GREGORIAN
+METHOD:PUBLISH
+X-WR-CALNAME:Amalia's Life OS Reminders
+BEGIN:VEVENT
+UID:${uid1}
+DTSTART:${fmtICS(firstSun)}
+DTEND:${fmtICS(new Date(firstSun.getTime()+15*60000))}
+RRULE:FREQ=WEEKLY;BYDAY=SU;UNTIL=${until}
+SUMMARY:✦ Weekly Reset — Life OS
+DESCRIPTION:You said this matters to you. 15 minutes is enough today.\\nOpen Amalia's Life OS and do your weekly reflection.
+BEGIN:VALARM
+TRIGGER:-PT10M
+ACTION:DISPLAY
+DESCRIPTION:Life OS — Weekly Reset time
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+UID:${uid2}
+DTSTART:${fmtICS(firstSat)}
+DTEND:${fmtICS(new Date(firstSat.getTime()+45*60000))}
+RRULE:FREQ=MONTHLY;BYDAY=SA;BYSETPOS=-1;UNTIL=${until}
+SUMMARY:🌙 Monthly Review — Life OS
+DESCRIPTION:What moved? What needs simplifying? Set focus for next month.\\nOpen Amalia's Life OS and complete your Monthly Review (30–45 min).
+BEGIN:VALARM
+TRIGGER:-PT30M
+ACTION:DISPLAY
+DESCRIPTION:Life OS — Monthly Review starting soon
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+UID:${uid3}
+DTSTART:${fmtICS(firstWed)}
+DTEND:${fmtICS(new Date(firstWed.getTime()+10*60000))}
+RRULE:FREQ=WEEKLY;BYDAY=WE;UNTIL=${until}
+SUMMARY:🌿 Burnout Check-in — Life OS
+DESCRIPTION:Are all four life areas getting minimum care this week?\\nCheck your Habits tracker now.
+BEGIN:VALARM
+TRIGGER:-PT5M
+ACTION:DISPLAY
+DESCRIPTION:Life OS — Burnout Check-in
+END:VALARM
+END:VEVENT
+END:VCALENDAR`;
+
+  const blob = new Blob([ics], { type:'text/calendar;charset=utf-8' });
+  const url  = URL.createObjectURL(blob);
+  const a    = document.createElement('a');
+  a.href = url; a.download = 'amaliaLifeOS_reminders.ics';
+  a.click(); URL.revokeObjectURL(url);
+  toast('📅 Calendar file downloaded! Open it to import into Google Calendar.');
+}
+
+/* ═══════════════ HOME DATE / REMINDER ═══════════════ */
+const REMINDERS = [
+  "You said this matters to you. 15 minutes is enough today.",
+  "Growth is not always loud. Sometimes it's just showing up quietly.",
+  "The woman you're becoming is built from the small choices you make today.",
+  "Minimum viable is still victory. Don't stop, simplify.",
+  "You are not behind. You are building something real.",
+  "Trust the path Allah has written. Do your part with sincerity.",
+  "Rest is not quitting. It is wisdom.",
+  "One good day doesn't need to follow a perfect one.",
+  "Your consistency is a form of gratitude.",
+  "Family warmth, spiritual peace, purposeful work. In that order when needed."
+];
+function updateHomeDates() {
+  const now = new Date();
+  document.getElementById('today-date-label').textContent =
+    now.toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric',year:'numeric'});
+  const idx = now.getDate() % REMINDERS.length;
+  document.getElementById('daily-reminder').textContent = `"${REMINDERS[idx]}"`;
+  document.getElementById('home-month-title').textContent =
+    `🌿 ${now.toLocaleDateString('en-US',{month:'long'})} Focus`;
+  document.getElementById('monthly-page-title').textContent =
+    now.toLocaleDateString('en-US',{month:'long',year:'numeric'});
+  document.getElementById('audit-sub').textContent =
+    `${fmtDate(new Date(state.cycle.start+'T00:00:00'),'short')} → ${fmtDate(new Date(state.cycle.end+'T00:00:00'),'short')} · Your story so far`;
+}
+
+/* ═══════════════ UTILS ═══════════════ */
+function fmtDate(d, style='short') {
+  if (style === 'short') return d.toLocaleDateString('en-US',{month:'short',year:'numeric'});
+  return d.toLocaleDateString('en-US',{month:'long',day:'numeric',year:'numeric'});
+}
+function openModal(id)  { document.getElementById(id).classList.add('open'); }
+function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+function toast(msg) {
+  const t = document.createElement('div');
+  t.textContent = msg;
+  Object.assign(t.style, {
+    position:'fixed', bottom:'90px', left:'50%', transform:'translateX(-50%)',
+    background:'var(--mossdark)', color:'white', padding:'10px 20px',
+    borderRadius:'100px', fontSize:'12px', zIndex:'999',
+    boxShadow:'0 4px 20px rgba(0,0,0,0.2)', whiteSpace:'nowrap',
+    animation:'fadeUp 0.3s ease'
+  });
+  document.body.appendChild(t);
+  setTimeout(() => t.remove(), 2800);
+}
+// close modals on overlay click
+document.querySelectorAll('.modal-overlay').forEach(m => {
+  m.addEventListener('click', e => { if (e.target === m) m.classList.remove('open'); });
+});
+
+/* ═══════════════ INIT ═══════════════ */
+function initAll() {
+  updateHomeDates();
+  updateCycleUI();
+  renderHabits();
+  loadEditables();
+  renderMemories();
+  updateLifeStatus();
+  updateFocusProgress();
+  checkBurnoutAlert();
+}
+loadLocal();
+initAll();
+</script>
+</body>
+</html>
